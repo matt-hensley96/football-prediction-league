@@ -82,11 +82,5 @@ CREATE TABLE IF NOT EXISTS sync_state (
 );
 INSERT OR IGNORE INTO sync_state (id, last_synced_at) VALUES (1, NULL);
 
-CREATE TABLE IF NOT EXISTS sync_state (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  last_synced_at TEXT
-);
-INSERT OR IGNORE INTO sync_state (id, last_synced_at) VALUES (1, NULL);
-
 -- CPU is a system account: pin_hash is meaningless since is_system users are always rejected at login.
 INSERT OR IGNORE INTO users (name, pin_hash, is_system, email) VALUES ('CPU', '', 1, 'cpu@system.local');

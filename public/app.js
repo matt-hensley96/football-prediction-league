@@ -66,6 +66,54 @@ function formatTeam(name) {
   return String(name).replace(/\bFC\b/g, '').replace(/\s{2,}/g, ' ').trim();
 }
 
+const TEAM_ACRONYMS = {
+  arsenal: 'ARS',
+  'aston villa': 'AVL',
+  bournemouth: 'BOU',
+  brentford: 'BRE',
+  'brighton hove albion': 'BHA',
+  brighton: 'BHA',
+  burnley: 'BUR',
+  chelsea: 'CHE',
+  'crystal palace': 'CRY',
+  everton: 'EVE',
+  fulham: 'FUL',
+  'ipswich town': 'IPS',
+  ipswich: 'IPS',
+  'leeds united': 'LEE',
+  leeds: 'LEE',
+  'leicester city': 'LEI',
+  leicester: 'LEI',
+  liverpool: 'LIV',
+  'luton town': 'LUT',
+  'manchester city': 'MCI',
+  'manchester united': 'MUN',
+  'newcastle united': 'NEW',
+  newcastle: 'NEW',
+  'nottingham forest': 'NFO',
+  'sheffield united': 'SHU',
+  southampton: 'SOU',
+  sunderland: 'SUN',
+  'tottenham hotspur': 'TOT',
+  tottenham: 'TOT',
+  'west ham united': 'WHU',
+  'west ham': 'WHU',
+  'wolverhampton wanderers': 'WOL',
+  wolverhampton: 'WOL',
+  wolves: 'WOL',
+};
+
+function teamAcronym(name) {
+  const key = String(name)
+    .replace(/\bA?FC\b/gi, '')
+    .replace(/&/g, ' ')
+    .replace(/[^a-zA-Z\s]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return TEAM_ACRONYMS[key] || key.slice(0, 3).toUpperCase();
+}
+
 function el(html) {
   const template = document.createElement('template');
   template.innerHTML = html.trim();
@@ -314,7 +362,7 @@ async function renderPredictPage() {
   app.appendChild(loadingMsg);
 
   try {
-    const { gameweek, fixtures, picks, isOpen } = await api('/gameweek');
+    const { gameweek, fixtures, picks, points, isOpen } = await api('/gameweek');
     loadingMsg.remove();
 
     if (!gameweek) {
@@ -328,16 +376,20 @@ async function renderPredictPage() {
     } else {
       app.appendChild(
         el(
-          `<p class="muted">Deadline: ${formatKickoff(gameweek.deadline)}. Pick a result for each game, then hit Submit.</p>`,
+          `<p class="muted">Deadline: ${formatKickoff(gameweek.deadline)}.</p>`,
         ),
       );
     }
 
     const localPicks = { ...picks };
 
-    for (const fixture of fixtures) {
+    const sortedFixtures = [...fixtures].sort(
+      (a, b) => new Date(a.kickoff_time) - new Date(b.kickoff_time),
+    );
+
+    for (const fixture of sortedFixtures) {
       app.appendChild(
-        renderFixtureCard(fixture, localPicks[fixture.id], isOpen, (pick) => {
+        renderFixtureCard(fixture, localPicks[fixture.id], points[fixture.id], isOpen, (pick) => {
           localPicks[fixture.id] = pick;
         }),
       );
@@ -345,6 +397,8 @@ async function renderPredictPage() {
 
     if (isOpen) {
       app.appendChild(renderSubmitControls(localPicks, fixtures.length));
+    } else {
+      app.appendChild(renderGameweekTotal(points));
     }
   } catch (err) {
     loadingMsg.remove();
@@ -352,7 +406,7 @@ async function renderPredictPage() {
   }
 }
 
-function renderFixtureCard(fixture, currentPick, isOpen, onPick) {
+function renderFixtureCard(fixture, currentPick, pointsAwarded, isOpen, onPick) {
   const card = el(`
     <div class="fixture-card">
       <div>${escapeHtml(formatTeam(fixture.home_team))} vs ${escapeHtml(formatTeam(fixture.away_team))}</div>
@@ -367,8 +421,14 @@ function renderFixtureCard(fixture, currentPick, isOpen, onPick) {
 
   const buttons = card.querySelectorAll('.pick-btn');
 
+  if (fixture.voided) {
+    markVoidedFixture(card, buttons, fixture, currentPick);
+
+    return card;
+  }
+
   if (fixture.result) {
-    markResolvedFixture(card, buttons, fixture, currentPick);
+    markResolvedFixture(card, buttons, fixture, currentPick, pointsAwarded);
 
     return card;
   }
@@ -390,7 +450,7 @@ function renderFixtureCard(fixture, currentPick, isOpen, onPick) {
   return card;
 }
 
-function markResolvedFixture(card, buttons, fixture, currentPick) {
+function markResolvedFixture(card, buttons, fixture, currentPick, pointsAwarded) {
   const hasPick = currentPick != null;
   const isCorrect = hasPick && currentPick === fixture.result;
   const verdictClass = isCorrect ? 'verdict-correct' : hasPick ? 'verdict-wrong' : 'verdict-nopick';
@@ -405,13 +465,42 @@ function markResolvedFixture(card, buttons, fixture, currentPick) {
     }
   });
 
-  card.appendChild(renderVerdict(fixture, currentPick));
+  card.appendChild(renderVerdict(fixture, currentPick, pointsAwarded));
 }
 
-function renderVerdict(fixture, currentPick) {
+function markVoidedFixture(card, buttons, fixture, currentPick) {
+  card.classList.add('resolved', 'verdict-void');
+
+  buttons.forEach((btn) => {
+    btn.disabled = true;
+
+    if (btn.dataset.pick === currentPick) {
+      btn.classList.add('selected');
+    }
+  });
+
+  card.appendChild(
+    el(`
+      <div class="verdict">
+        <span class="verdict-status">${escapeHtml(voidLabel(fixture))}</span>
+      </div>
+    `),
+  );
+}
+
+function voidLabel(fixture) {
+  const reason =
+    fixture.void_reason === 'CANCELLED' || fixture.void_reason === 'SUSPENDED'
+      ? fixture.void_reason
+      : 'POSTPONED';
+
+  return `${reason} · NO POINTS`;
+}
+
+function renderVerdict(fixture, currentPick, pointsAwarded) {
   const hasPick = currentPick != null;
   const isCorrect = hasPick && currentPick === fixture.result;
-  const status = !hasPick ? '— NO PREDICTION' : isCorrect ? '✓ CORRECT' : '✗ INCORRECT';
+  const status = statusLabel(hasPick, pointsAwarded);
 
   const verdict = el(`
     <div class="verdict">
@@ -420,12 +509,33 @@ function renderVerdict(fixture, currentPick) {
   `);
 
   if (!isCorrect) {
-    const predicted = hasPick ? `Predicted ${outcomeName(fixture, currentPick)} · ` : '';
-    const detail = `${predicted}Actual ${outcomeName(fixture, fixture.result)}`;
-    verdict.appendChild(el(`<span class="verdict-detail">${escapeHtml(detail)}</span>`));
+    const result = `Result: ${outcomeName(fixture, fixture.result)}`;
+
+    verdict.appendChild(el(`<span class="verdict-detail">${escapeHtml(result)}</span>`));
   }
 
   return verdict;
+}
+
+function statusLabel(hasPick, pointsAwarded) {
+  if (!hasPick) {
+    return '— NO PREDICTION';
+  }
+
+  const points = pointsAwarded ?? 0;
+  const label = points === 3 ? '✓ CORRECT' : '✗ INCORRECT';
+
+  return `${label} (${formatPointsDelta(points)} pts)`;
+}
+
+function formatPointsDelta(points) {
+  return points > 0 ? `+${points}` : `${points}`;
+}
+
+function renderGameweekTotal(points) {
+  const total = Object.values(points).reduce((sum, awarded) => sum + (awarded ?? 0), 0);
+
+  return el(`<p class="gameweek-total">Gameweek total: ${formatPointsDelta(total)} pts</p>`);
 }
 
 function outcomeName(fixture, outcome) {
@@ -490,7 +600,7 @@ async function renderHistoryPage() {
     const { history } = await api('/history');
 
     if (history.length === 0) {
-      app.innerHTML = '<h1>History</h1><p class="info-box">No gameweeks scored yet.</p>';
+      app.innerHTML = '<h1>History</h1><p class="info-box">No gameweeks yet.</p>';
 
       return;
     }
@@ -506,33 +616,84 @@ async function renderHistoryPage() {
 }
 
 function renderHistoryBlock(entry) {
-  const block = el(`<div class="history-block"><h2>Gameweek ${entry.gameweek.matchday}</h2></div>`);
+  const inProgress = entry.gameweek.status === 'locked';
+  const badge = inProgress ? ' <span class="in-progress-badge">IN PROGRESS</span>' : '';
+  const block = el(`<div class="history-block"><h2>Gameweek ${entry.gameweek.matchday}${badge}</h2></div>`);
 
   for (const fixture of entry.fixtures) {
     block.appendChild(
       el(`
-        <div>
-          <strong>${escapeHtml(formatTeam(fixture.home_team))} vs ${escapeHtml(formatTeam(fixture.away_team))}</strong>
-          - ${fixture.result ? OUTCOME_LABELS[fixture.result] : 'PENDING'}
+        <div class="fixture-head">
+          <strong>${escapeHtml(teamAcronym(fixture.home_team))} vs ${escapeHtml(teamAcronym(fixture.away_team))}</strong>
         </div>
       `),
     );
 
-    const picksForFixture = entry.picks.filter((p) => p.fixture_id === fixture.id);
+    if (fixture.voided) {
+      block.appendChild(
+        el(`<div class="result-line void-line"><span>${escapeHtml(voidLabel(fixture))}</span></div>`),
+      );
+    }
 
-    for (const pick of picksForFixture) {
+    const predictionsForFixture = entry.picks.filter((p) => p.fixture_id === fixture.id);
+
+    for (const prediction of predictionsForFixture) {
       block.appendChild(
         el(`
           <div class="result-line">
-            <span>${escapeHtml(pick.name.toUpperCase())}: ${OUTCOME_LABELS[pick.pick]}</span>
-            <span class="points">${pick.points_awarded ?? 0}pt</span>
+            <span>${escapeHtml(prediction.name.toUpperCase())}: ${escapeHtml(predictionLabel(fixture, prediction.pick))}</span>
+            <span class="points">${formatHistoryPoints(fixture, prediction)}</span>
           </div>
         `),
       );
     }
   }
 
+  appendHistoryTotals(block, entry);
+
   return block;
+}
+
+function predictionLabel(fixture, prediction) {
+  switch (prediction) {
+    case 'HOME':
+      return teamAcronym(fixture.home_team);
+    case 'AWAY':
+      return teamAcronym(fixture.away_team);
+    default:
+      return 'DRAW';
+  }
+}
+
+function formatHistoryPoints(fixture, pick) {
+  if (fixture.voided || fixture.result === null) {
+    return '–';
+  }
+
+  return `${pick.points_awarded ?? 0}pt`;
+}
+
+function appendHistoryTotals(block, entry) {
+  const totals = new Map();
+
+  for (const pick of entry.picks) {
+    totals.set(pick.name, (totals.get(pick.name) ?? 0) + (pick.points_awarded ?? 0));
+  }
+
+  block.appendChild(el('<div class="fixture-head"><strong>TOTALS</strong></div>'));
+
+  const sortedTotals = [...totals].sort((a, b) => b[1] - a[1]);
+
+  for (const [name, points] of sortedTotals) {
+    block.appendChild(
+      el(`
+        <div class="result-line">
+          <span>${escapeHtml(name.toUpperCase())}</span>
+          <span class="points">${points}pt</span>
+        </div>
+      `),
+    );
+  }
 }
 
 function escapeHtml(str) {

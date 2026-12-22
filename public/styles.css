@@ -347,10 +347,47 @@ table.retro-table.scoring-table {
   color: #888888;
 }
 
+.fixture-card.verdict-void {
+  border-color: #888888;
+  border-width: 2px;
+}
+
+.fixture-card.verdict-void .verdict-status {
+  color: #888888;
+}
+
+.gameweek-total {
+  border-top: 2px solid var(--yellow);
+  padding-top: 10px;
+  margin-top: 10px;
+  color: var(--yellow);
+  font-weight: bold;
+  text-align: right;
+}
+
+.result-line.void-line {
+  color: #888888;
+  font-style: italic;
+}
+
 .history-block {
   border-top: 2px solid var(--yellow);
   padding-top: 8px;
   margin-bottom: 20px;
+}
+
+.in-progress-badge {
+  display: inline-block;
+  border: 1px solid var(--green);
+  color: var(--green);
+  font-size: 0.6em;
+  font-weight: bold;
+  padding: 2px 6px;
+  vertical-align: middle;
+}
+
+.result-line + .fixture-head {
+  margin-top: 14px;
 }
 
 .result-line {

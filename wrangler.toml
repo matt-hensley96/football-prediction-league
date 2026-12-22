@@ -29,3 +29,9 @@ database_id = "2126719e-e7bf-4842-9b97-6f8cd778b97b"
 #                  Between runs the site itself keeps the state fresh via POST /api/sync (src/api/sync.ts).
 # "0 9 * * 1"    -> Weekly (at 9am on Mondays): deactivate inactive accounts, season summary (src/cron/cleanup-users.ts)
 crons = ["0 8 * * *", "0 9 * * 1"]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true

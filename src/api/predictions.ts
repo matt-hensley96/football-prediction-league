@@ -17,28 +17,38 @@ export async function getCurrentGameweek(request: Request, env: Env): Promise<Re
     return json({ gameweek: null, fixtures: [], picks: {} });
   }
 
-  const fixtures = await env.DB.prepare('SELECT * FROM fixtures WHERE gameweek_id = ?')
+  const fixtures = await env.DB.prepare(
+    `SELECT f.*,
+            CASE WHEN v.fixture_id IS NOT NULL THEN 1 ELSE 0 END AS voided,
+            v.reason AS void_reason
+     FROM fixtures f
+     LEFT JOIN voided_fixtures v ON v.fixture_id = f.id
+     WHERE f.gameweek_id = ?`,
+  )
     .bind(gameweek.id)
     .all<FixtureRow>();
 
   const user = await getAuthedUser(request, env);
   let picks: Record<number, Outcome> = {};
+  let points: Record<number, number | null> = {};
 
   if (user) {
     const rows = await env.DB.prepare(
-      `SELECT fixture_id, pick FROM predictions
+      `SELECT fixture_id, pick, points_awarded FROM predictions
        WHERE user_id = ? AND fixture_id IN (SELECT id FROM fixtures WHERE gameweek_id = ?)`,
     )
       .bind(user.id, gameweek.id)
-      .all<{ fixture_id: number; pick: Outcome }>();
+      .all<{ fixture_id: number; pick: Outcome; points_awarded: number | null }>();
 
     picks = Object.fromEntries(rows.results.map((r) => [r.fixture_id, r.pick]));
+    points = Object.fromEntries(rows.results.map((r) => [r.fixture_id, r.points_awarded]));
   }
 
   return json({
     gameweek,
     fixtures: fixtures.results,
     picks,
+    points,
     isOpen: gameweek.status === 'open' && new Date(gameweek.deadline) > new Date(),
   });
 }
